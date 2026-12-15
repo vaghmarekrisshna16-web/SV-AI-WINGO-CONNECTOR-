@@ -121,7 +121,7 @@ class CaptureService : Service() {
                         // ML Kit may put the period, result digit and size into ONE text
                         // line, or split them into separate lines. Read individual OCR
                         // elements so the result digit is found by its screen position.
-                        val numberColumnX = numberHeader?.second?.centerX()
+                        val numberColumnX = numberHeader?.second?.centerX()?.toFloat()
                             ?: (resources.displayMetrics.widthPixels * 0.52f)
                         val headerBottom = maxOf(
                             periodHeader?.second?.bottom ?: 0,
@@ -133,14 +133,14 @@ class CaptureService : Service() {
                             val match = Regex("(?<!\\d)(\\d{15,20})(?!\\d)").find(lineText)
                                 ?: return@mapNotNull null
                             val period = match.groupValues[1]
-                            val rowCenterY = box.centerY()
-                            val rowTolerance = maxOf(45, box.height() * 1.6f)
+                            val rowCenterY = box.centerY().toFloat()
+                            val rowTolerance = maxOf(45f, box.height() * 1.6f)
                             val digit = visualLines.asSequence()
                                 .flatMap { it.first.elements.asSequence() }
                                 .mapNotNull { element ->
                                     val elementBox = element.boundingBox ?: return@mapNotNull null
                                     val value = element.text.trim().toIntOrNull()
-                                    val sameRow = kotlin.math.abs(elementBox.centerY() - rowCenterY) <= rowTolerance
+                                    val sameRow = kotlin.math.abs(elementBox.centerY().toFloat() - rowCenterY) <= rowTolerance
                                     val inNumberColumn = kotlin.math.abs(elementBox.centerX() - numberColumnX) <=
                                         (resources.displayMetrics.widthPixels * 0.16f)
                                     if (value in 0..9 && sameRow && inNumberColumn) value else null
