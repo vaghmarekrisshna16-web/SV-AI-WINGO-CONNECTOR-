@@ -12,7 +12,6 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -87,14 +86,6 @@ class FloatingAiService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.END; x = 12; y = 110 }
 
-        var startX = 0; var startY = 0; var touchX = 0f; var touchY = 0f
-        root.setOnTouchListener { _, event ->
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> { startX = params.x; startY = params.y; touchX = event.rawX; touchY = event.rawY; true }
-                MotionEvent.ACTION_MOVE -> { params.x = startX + (touchX - event.rawX).toInt(); params.y = startY + (event.rawY - touchY).toInt(); wm.updateViewLayout(root, params); true }
-                else -> false
-            }
-        }
         panel = root
         wm.addView(root, params)
         val filter = IntentFilter(CaptureService.ACTION_OCR)
