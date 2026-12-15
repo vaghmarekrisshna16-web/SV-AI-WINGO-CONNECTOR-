@@ -104,20 +104,53 @@ class CaptureService : Service() {
             recognizer.process(InputImage.fromBitmap(bitmap, 0))
                 .addOnSuccessListener { result ->
                     if (result.text.isNotBlank()) {
-                        val rows = result.text.lines().mapNotNull { line ->
-                            val match = Regex("(\\d{15,20})\\D{0,20}([0-9])\\s*$").find(line.trim())
-                            if (match == null) null else {
-                                val id = match.groupValues[1]
-                                val digit = match.groupValues[2].toIntOrNull()
-                                if (digit == null) null else id to digit
-                            }
-                        }.distinctBy { it.first }
-                        val latest = rows.maxByOrNull {
-                            runCatching { java.math.BigInteger(it.first) }.getOrNull() ?: java.math.BigInteger.ZERO
+                        // Read the BDG Game history table by visual row geometry.
+                        // The floating connector overlay and countdown can contain unrelated
+                        // period-like numbers, so do not choose the largest number on screen.
+                        val visualLines = result.textBlocks.flatMap { it.lines }.mapNotNull { line ->
+                            val box = line.boundingBox ?: return@mapNotNull null
+                            Triple(line.text.trim(), box, line)
                         }
-                        val recentDigits = rows.sortedBy {
-                            runCatching { java.math.BigInteger(it.first) }.getOrNull() ?: java.math.BigInteger.ZERO
-                        }.takeLast(10).map { it.second }
+                        val periodHeaders = visualLines.filter { it.first.contains("period", ignoreCase = true) }
+                        val numberHeaders = visualLines.filter { it.first.contains("number", ignoreCase = true) }
+                        val headerPair = periodHeaders.flatMap { p ->
+                            numberHeaders.map { n -> p to n }
+                        }.filter { (p, n) ->
+                            kotlin.math.abs(p.second.centerY() - n.second.centerY()) <=
+                                maxOf(40, maxOf(p.second.height(), n.second.height()))
+                        }.minByOrNull { (p, n) ->
+                            kotlin.math.abs(p.second.centerY() - n.second.centerY())
+                        }
+
+                        val rows = if (headerPair == null) {
+                            emptyList()
+                        } else {
+                            val (periodHeader, numberHeader) = headerPair
+                            val headerBottom = maxOf(periodHeader.second.bottom, numberHeader.second.bottom)
+                            val numberColumnX = numberHeader.second.centerX()
+                            visualLines.mapNotNull { entry ->
+                                val (lineText, box, _) = entry
+                                if (box.top <= headerBottom) return@mapNotNull null
+                                val periodMatch = Regex("(?<!\\d)(\\d{15,20})(?!\\d)").find(lineText)
+                                    ?: return@mapNotNull null
+                                val period = periodMatch.groupValues[1]
+                                val rowDigit = visualLines.asSequence().mapNotNull { digitEntry ->
+                                    val (digitText, digitBox, _) = digitEntry
+                                    val sameVisualRow = kotlin.math.abs(digitBox.centerY() - box.centerY()) <=
+                                        maxOf(35, maxOf(box.height(), digitBox.height()))
+                                    val inNumberColumn = kotlin.math.abs(digitBox.centerX() - numberColumnX) <=
+                                        (resources.displayMetrics.widthPixels * 0.18f)
+                                    if (sameVisualRow && inNumberColumn && digitText.matches(Regex("[0-9]"))) {
+                                        digitText.toIntOrNull()
+                                    } else null
+                                }.firstOrNull() ?: return@mapNotNull null
+                                Triple(period, rowDigit, box.top)
+                            }.distinctBy { it.first }.sortedBy { it.third }
+                        }
+                        // The first valid table row below the header is the newest
+                        // visible result. Scrolling to older rows cannot replace a newer lock.
+                        val latest = rows.firstOrNull()?.let { it.first to it.second }
+                        val recentDigits = rows.take(10).map { it.second }
                         val estimate = if (recentDigits.isEmpty()) -1 else {
                             val counts = recentDigits.groupingBy { it }.eachCount()
                             val highest = counts.values.maxOrNull() ?: 0
