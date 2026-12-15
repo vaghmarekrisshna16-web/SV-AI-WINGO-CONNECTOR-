@@ -194,6 +194,19 @@ class CaptureService : Service() {
                         }
                         if (timerSeconds != null) message.putExtra(EXTRA_TIMER_SECONDS, timerSeconds)
 
+                        // BDG also shows the active round ID beside its countdown.
+                        // Prefer that live ID over the last completed history row.
+                        val clockLine = visualLines.filter {
+                            Regex("(?<!\\d)0{1,2}:[0-5]\\d(?!\\d)").containsMatchIn(it.third)
+                        }.minByOrNull { it.second.centerY() }
+                        val livePeriod = clockLine?.let { clock ->
+                            visualLines.mapNotNull { entry ->
+                                val match = Regex("(?<!\\d)(\\d{15,20})(?!\\d)").find(entry.third) ?: return@mapNotNull null
+                                val distance = kotlin.math.abs(entry.second.centerY() - clock.second.centerY())
+                                if (distance <= maxOf(120, bitmap.height / 8)) match.groupValues[1] to distance else null
+                            }.minByOrNull { it.second }?.first
+                        }
+
                         if (latest != null) {
                             // Require the same period + digit in three consecutive OCR
                             // frames before accepting it. This filters transient OCR errors.
@@ -227,7 +240,8 @@ class CaptureService : Service() {
                                             .putInt("locked_digit", lockedDigit)
                                             .apply()
                                     }
-                                    message.putExtra(EXTRA_PERIOD, lockedPeriod)
+                                    val periodForNextRound = livePeriod ?: lockedPeriod
+                                    message.putExtra(EXTRA_PERIOD, periodForNextRound)
                                         .putExtra(EXTRA_DIGIT, lockedDigit)
                                         .putExtra(EXTRA_ESTIMATE_DIGIT, candidateEstimate)
                                 }
