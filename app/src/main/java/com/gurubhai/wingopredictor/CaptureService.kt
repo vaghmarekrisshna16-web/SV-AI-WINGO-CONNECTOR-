@@ -24,6 +24,7 @@ class CaptureService : Service() {
         const val EXTRA_PERIOD = "detected_period"
         const val EXTRA_DIGIT = "detected_digit"
         const val EXTRA_ESTIMATE_DIGIT = "estimated_digit"
+        const val EXTRA_TIMER_SECONDS = "timer_seconds"
         const val ACTION_OCR = "com.gurubhai.wingopredictor.OCR"
         private const val CHANNEL = "screen_capture"
     }
@@ -130,7 +131,7 @@ class CaptureService : Service() {
                         // line, or split them into separate lines. Read individual OCR
                         // elements so the result digit is found by its screen position.
                         val numberColumnX = numberHeader?.second?.centerX()?.toFloat()
-                            ?: (resources.displayMetrics.widthPixels * 0.52f)
+                            ?: (bitmap.width * 0.52f)
                         val headerBottom = maxOf(
                             periodHeader?.second?.bottom ?: 0,
                             numberHeader?.second?.bottom ?: 0
@@ -167,8 +168,14 @@ class CaptureService : Service() {
 
                         // Only rows below the Period/Number header are considered.
                         // The first valid row in visual top-to-bottom order is the newest.
-                        val latest = periodRows.firstOrNull()?.let { it.first to it.second }
-                        val recentDigits = periodRows.take(10).map { it.second }
+                        // Select the greatest Period ID, independent of scroll position.
+                        val newestRow = periodRows.maxByOrNull {
+                            runCatching { java.math.BigInteger(it.first) }.getOrDefault(java.math.BigInteger.ZERO)
+                        }
+                        val latest = newestRow?.let { it.first to it.second }
+                        val recentDigits = periodRows.sortedByDescending {
+                            runCatching { java.math.BigInteger(it.first) }.getOrDefault(java.math.BigInteger.ZERO)
+                        }.take(10).map { it.second }
                         val estimate = if (recentDigits.isEmpty()) -1 else {
                             val counts = recentDigits.groupingBy { it }.eachCount()
                             val highest = counts.values.maxOrNull() ?: 0
@@ -177,6 +184,15 @@ class CaptureService : Service() {
 
                         val message = Intent(ACTION_OCR).setPackage(packageName)
                             .putExtra(EXTRA_TEXT, result.text)
+
+                        // BDG round clock: accept only 00:00 through 00:30, not phone time.
+                        val timerMatch = Regex("(?<!\\d)(\\d{1,2}):([0-5]\\d)(?!\\d)").find(result.text)
+                        val timerSeconds = timerMatch?.let {
+                            val minutes = it.groupValues[1].toIntOrNull() ?: 99
+                            val seconds = it.groupValues[2].toIntOrNull() ?: 99
+                            if (minutes == 0 && seconds in 0..30) seconds else null
+                        }
+                        if (timerSeconds != null) message.putExtra(EXTRA_TIMER_SECONDS, timerSeconds)
 
                         if (latest != null) {
                             // Require the same period + digit in three consecutive OCR
