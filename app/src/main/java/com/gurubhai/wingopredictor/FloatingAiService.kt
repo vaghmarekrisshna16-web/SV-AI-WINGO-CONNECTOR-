@@ -31,6 +31,7 @@ class FloatingAiService : Service() {
     private lateinit var params: WindowManager.LayoutParams
     private val handler = Handler(Looper.getMainLooper())
     private var timerDeadline = 0L
+    private var lastTimerSeconds = -1
     private var nextPeriod = "—"
 
     private val timerTick = object : Runnable {
@@ -52,7 +53,8 @@ class FloatingAiService : Service() {
 
             if (intent.hasExtra(CaptureService.EXTRA_TIMER_SECONDS)) {
                 val seconds = intent.getIntExtra(CaptureService.EXTRA_TIMER_SECONDS, -1)
-                if (seconds in 0..30) {
+                if (seconds in 0..30 && (seconds != lastTimerSeconds || timerDeadline <= SystemClock.elapsedRealtime())) {
+                    lastTimerSeconds = seconds
                     timerDeadline = SystemClock.elapsedRealtime() + seconds * 1000L
                     handler.removeCallbacks(timerTick)
                     handler.post(timerTick)
