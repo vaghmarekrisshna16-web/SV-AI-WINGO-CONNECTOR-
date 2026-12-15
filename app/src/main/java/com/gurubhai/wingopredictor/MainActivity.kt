@@ -227,7 +227,7 @@ class MainActivity : Activity() {
                 putExtra(CaptureService.EXTRA_DATA, data)
             }
             ContextCompat.startForegroundService(this, service)
-            ContextCompat.startForegroundService(this, Intent(this, FloatingAiService::class.java))
+            startService(Intent(this, FloatingAiService::class.java))
             status.text = "● LIVE SCAN + FLOATING AI ACTIVE"
             status.setTextColor(gold)
         } else if (requestCode == requestCapture) {
