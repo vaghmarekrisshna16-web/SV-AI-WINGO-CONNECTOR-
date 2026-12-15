@@ -1,0 +1,127 @@
+package com.gurubhai.wingopredictor
+
+import android.app.*
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.Image
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.*
+import androidx.core.app.NotificationCompat
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+
+class CaptureService : Service() {
+    companion object {
+        const val EXTRA_RESULT_CODE = "result_code"
+        const val EXTRA_DATA = "capture_data"
+        const val EXTRA_TEXT = "ocr_text"
+        const val ACTION_OCR = "com.gurubhai.wingopredictor.OCR"
+        private const val CHANNEL = "screen_capture"
+    }
+
+    private var projection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var reader: ImageReader? = null
+    private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+    private var busy = false
+    private val projectionCallback = object : MediaProjection.Callback() {
+        override fun onStop() { stopSelf() }
+    }
+
+    override fun onBind(intent: Intent?) = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        createNotification()
+        val notification = NotificationCompat.Builder(this, CHANNEL)
+            .setContentTitle("Guruji AI Connector")
+            .setContentText("Screen OCR is active. Open WinGo to read visible results.")
+            .setSmallIcon(android.R.drawable.ic_menu_view)
+            .build()
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(7, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        } else {
+            startForeground(7, notification)
+        }
+
+        val code = intent?.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
+            ?: return START_NOT_STICKY
+        val data = intent.getParcelableExtra<Intent>(EXTRA_DATA) ?: return START_NOT_STICKY
+        val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        projection = manager.getMediaProjection(code, data)
+        projection?.registerCallback(projectionCallback, Handler(Looper.getMainLooper()))
+        startReader()
+        return START_NOT_STICKY
+    }
+
+    private fun createNotification() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val channel = NotificationChannel(CHANNEL, "Screen capture", NotificationManager.IMPORTANCE_LOW)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+    }
+
+    private fun startReader() {
+        val metrics = resources.displayMetrics
+        val width = metrics.widthPixels
+        val height = metrics.heightPixels
+        reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+        reader?.setOnImageAvailableListener({ source ->
+            val image = try { source.acquireLatestImage() } catch (_: Exception) { null }
+            if (image != null) process(image)
+        }, Handler(Looper.getMainLooper()))
+        virtualDisplay = projection?.createVirtualDisplay(
+            "GurujiWinGoOCR", width, height, metrics.densityDpi,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, null
+        )
+    }
+
+    private fun process(image: Image) {
+        if (busy) { image.close(); return }
+        busy = true
+        try {
+            val bitmap = image.toBitmap()
+            image.close()
+            recognizer.process(InputImage.fromBitmap(bitmap, 0))
+                .addOnSuccessListener { result ->
+                    if (result.text.isNotBlank()) {
+                        sendBroadcast(
+                            Intent(ACTION_OCR).setPackage(packageName).putExtra(EXTRA_TEXT, result.text)
+                        )
+                    }
+                }
+                .addOnCompleteListener {
+                    bitmap.recycle()
+                    busy = false
+                }
+        } catch (_: Exception) {
+            image.close()
+            busy = false
+        }
+    }
+
+    private fun Image.toBitmap(): android.graphics.Bitmap {
+        val plane = planes[0]
+        val buffer = plane.buffer
+        val pixelStride = plane.pixelStride
+        val rowPadding = plane.rowStride - pixelStride * width
+        val padded = android.graphics.Bitmap.createBitmap(
+            width + rowPadding / pixelStride, height, android.graphics.Bitmap.Config.ARGB_8888
+        )
+        padded.copyPixelsFromBuffer(buffer)
+        return android.graphics.Bitmap.createBitmap(padded, 0, 0, width, height).also { padded.recycle() }
+    }
+
+    override fun onDestroy() {
+        virtualDisplay?.release()
+        reader?.close()
+        projection?.stop()
+        recognizer.close()
+        super.onDestroy()
+    }
+}
