@@ -16,6 +16,8 @@ class MainActivity : Activity() {
     private val requestCapture = 4102
     private lateinit var status: TextView
     private lateinit var period: EditText
+    private lateinit var nextPeriodValue: TextView
+    private lateinit var latestResultValue: TextView
     private lateinit var resultDigit: EditText
     private lateinit var sizeValue: TextView
     private lateinit var colourValue: TextView
@@ -51,6 +53,17 @@ class MainActivity : Activity() {
             if (intent?.action == CaptureService.ACTION_OCR) {
                 val raw = intent.getStringExtra(CaptureService.EXTRA_TEXT).orEmpty()
                 ocrText.text = if (raw.isBlank()) "Waiting for visible text…" else raw
+                val detectedPeriod = intent.getStringExtra(CaptureService.EXTRA_PERIOD)
+                val detectedDigit = intent.getIntExtra(CaptureService.EXTRA_DIGIT, -1)
+                val estimatedDigit = intent.getIntExtra(CaptureService.EXTRA_ESTIMATE_DIGIT, -1)
+                if (!detectedPeriod.isNullOrBlank() && detectedDigit in 0..9) {
+                    period.setText(detectedPeriod)
+                    nextPeriodValue.text = try {
+                        "NEXT PERIOD: " + (java.math.BigInteger(detectedPeriod) + java.math.BigInteger.ONE).toString()
+                    } catch (_: Exception) { "NEXT PERIOD: —" }
+                    latestResultValue.text = "LATEST RESULT DIGIT: $detectedDigit"
+                    if (estimatedDigit in 0..9) showEstimatedResult(estimatedDigit)
+                }
                 status.text = "● SCREEN READING ACTIVE"
                 status.setTextColor(green)
             }
@@ -86,6 +99,10 @@ class MainActivity : Activity() {
         periodCard.addView(text("LATEST PERIOD", 16f, cyan, true))
         period = field("Enter latest period ID")
         periodCard.addView(period)
+        nextPeriodValue = text("NEXT PERIOD: —", 20f, Color.WHITE, true)
+        periodCard.addView(nextPeriodValue)
+        latestResultValue = text("LATEST RESULT DIGIT: —", 13f, muted, true)
+        periodCard.addView(latestResultValue)
         page.addView(periodCard)
 
         val resultRow = LinearLayout(this).apply {
@@ -156,12 +173,7 @@ class MainActivity : Activity() {
         return card
     }
 
-    private fun showResult() {
-        val digit = resultDigit.text.toString().toIntOrNull()
-        if (digit == null || digit !in 0..9) {
-            Toast.makeText(this, "Enter a result digit from 0 to 9", Toast.LENGTH_SHORT).show()
-            return
-        }
+    private fun showEstimatedResult(digit: Int) {
         sizeValue.text = if (digit >= 5) "BIG" else "SMALL"
         val colour = when (digit) {
             0 -> "RED + VIOLET"
@@ -174,6 +186,15 @@ class MainActivity : Activity() {
             0, 2, 4, 6, 8 -> Color.rgb(255, 90, 100)
             else -> green
         })
+    }
+
+    private fun showResult() {
+        val digit = resultDigit.text.toString().toIntOrNull()
+        if (digit == null || digit !in 0..9) {
+            Toast.makeText(this, "Enter a result digit from 0 to 9", Toast.LENGTH_SHORT).show()
+            return
+        }
+        showEstimatedResult(digit)
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
