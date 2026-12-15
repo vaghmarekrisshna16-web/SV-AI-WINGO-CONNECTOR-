@@ -150,7 +150,7 @@ class CaptureService : Service() {
                                     val value = element.text.trim().toIntOrNull()
                                     val sameRow = kotlin.math.abs(elementBox.centerY().toFloat() - rowCenterY) <= rowTolerance
                                     val inNumberColumn = kotlin.math.abs(elementBox.centerX() - numberColumnX) <=
-                                        (resources.displayMetrics.widthPixels * 0.16f)
+                                        (bitmap.width * 0.16f)
                                     if (value in 0..9 && sameRow && inNumberColumn) value else null
                                 }.firstOrNull()
                                 ?: line.elements.asSequence().mapNotNull { element ->
@@ -158,7 +158,7 @@ class CaptureService : Service() {
                                     val value = element.text.trim().toIntOrNull()
                                     val sameRow = kotlin.math.abs(elementBox.centerY() - rowCenterY) <= rowTolerance
                                     val inNumberColumn = kotlin.math.abs(elementBox.centerX() - numberColumnX) <=
-                                        (resources.displayMetrics.widthPixels * 0.16f)
+                                        (bitmap.width * 0.16f)
                                     if (value in 0..9 && sameRow && inNumberColumn) value else null
                                 }.firstOrNull()
                                 ?: return@mapNotNull null
