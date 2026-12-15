@@ -110,8 +110,8 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(0, 16, 0, 12)
         }
-        val sizeCard = resultCard("👑  SIZE", "WAITING", Color.rgb(12, 65, 190), Color.rgb(30, 130, 255))
-        val colourCard = resultCard("🎨  COLOUR", "WAITING", Color.rgb(0, 80, 45), green)
+        val sizeCard = resultCard("👑  NEXT SIZE ESTIMATE", "WAITING", Color.rgb(12, 65, 190), Color.rgb(30, 130, 255))
+        val colourCard = resultCard("🎨  NEXT COLOUR ESTIMATE", "WAITING", Color.rgb(0, 80, 45), green)
         resultRow.addView(sizeCard, LinearLayout.LayoutParams(0, 220, 1f).apply { marginEnd = 6 })
         resultRow.addView(colourCard, LinearLayout.LayoutParams(0, 220, 1f).apply { marginStart = 6 })
         page.addView(resultRow)
@@ -146,7 +146,7 @@ class MainActivity : Activity() {
             }
         })
 
-        val info = text("Latest visible result only. Screen OCR currently displays recognized text; it does not yet identify the official result row automatically. If OCR cannot identify it, enter the latest result digit above. Next-round outcomes are not guaranteed.", 11f, muted)
+        val info = text("OCR tries to detect visible rows containing a 15–20 digit period ID followed by a result digit. It selects the highest visible period and shows the next period (+1). BIG/SMALL and COLOUR are only a simple estimate from the most frequent digit among detected visible rows; this is not an AI certainty and cannot predict random results. If no row is detected, enter the latest result digit manually.", 11f, muted)
         page.addView(info)
 
         ocrText = TextView(this).apply {
