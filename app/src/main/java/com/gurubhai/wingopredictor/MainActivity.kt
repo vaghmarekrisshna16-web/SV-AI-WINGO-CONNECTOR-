@@ -13,7 +13,11 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var ocrText: TextView
     private lateinit var manualInput: EditText
+    private lateinit var periodInput: EditText
     private lateinit var analysis: TextView
+    private lateinit var nextPeriod: TextView
+    private lateinit var bigSmall: TextView
+    private lateinit var colour: TextView
 
     private val updates = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -21,6 +25,8 @@ class MainActivity : Activity() {
             if (text.isNotBlank()) {
                 ocrText.text = "OCR TEXT:\n$text"
                 status.text = "Screen reader: Active"
+                // OCR can include clocks, balances and unrelated digits. Treat this as
+                // visible text only; users can enter clean result digits below.
                 analysis.text = analyze(text)
             }
         }
@@ -38,6 +44,13 @@ class MainActivity : Activity() {
             textSize = size
             setTextColor(0xFF14243A.toInt())
             setPadding(0, 8, 0, 12)
+        }
+        fun section(s: String) = TextView(this).apply {
+            text = s
+            textSize = 15f
+            setTextColor(0xFF14243A.toInt())
+            setPadding(16, 14, 16, 14)
+            setBackgroundColor(0xFFFFFFFF.toInt())
         }
         root.addView(heading("GURUJI AI CONNECTOR", 24f))
         root.addView(heading("WinGo 30 Seconds • Screen OCR", 16f))
@@ -65,17 +78,70 @@ class MainActivity : Activity() {
             setSingleLine(false)
         }
         root.addView(manualInput)
+        root.addView(heading("Current period number (optional)", 14f))
+        periodInput = EditText(this).apply {
+            hint = "Enter current period ID"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setSingleLine(true)
+        }
+        root.addView(periodInput)
         root.addView(Button(this).apply {
             text = "Analyze History"
-            setOnClickListener { analysis.text = analyze(manualInput.text.toString()) }
+            setOnClickListener { showAnalysis(manualInput.text.toString()) }
         })
-        analysis = heading("Analysis: Add or capture result history.", 14f)
+
+        root.addView(heading("NEXT PERIOD • HISTORICAL ESTIMATE", 18f))
+        nextPeriod = section("Next period: Add result history to analyze")
+        root.addView(nextPeriod)
+        root.addView(heading("BIG / SMALL TREND", 16f))
+        bigSmall = section("BIG: —     SMALL: —")
+        root.addView(bigSmall)
+        root.addView(heading("COLOUR TREND", 16f))
+        colour = section("RED: —     GREEN: —     VIOLET: —")
+        root.addView(colour)
+        analysis = heading("Analysis: Add result history.", 14f)
         root.addView(analysis)
         root.addView(heading(
-            "Note: OCR only reads visible text. WinGo outcomes may be random; this app cannot know or guarantee the next result.",
+            "Important: These are past-result frequencies only. WinGo outcomes may be random; no next result or colour can be known or guaranteed. OCR may also read unrelated screen digits.",
             12f
         ))
         setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    private fun showAnalysis(source: String) {
+        val digits = Regex("[0-9]").findAll(source).map { it.value.toInt() }.toList()
+        if (digits.isEmpty()) {
+            nextPeriod.text = "Next period: Add result history to analyze"
+            bigSmall.text = "BIG: —     SMALL: —"
+            colour.text = "RED: —     GREEN: —     VIOLET: —"
+            analysis.text = "No result digits found. Enter a clean history such as 2, 7, 1, 9, 0."
+            return
+        }
+        val big = digits.count { it >= 5 }
+        val small = digits.size - big
+        val red = digits.count { it in listOf(2, 4, 6, 8) }
+        val green = digits.count { it in listOf(1, 3, 7, 9) }
+        val violet = digits.count { it == 0 || it == 5 }
+        val currentPeriod = periodInput.text.toString().trim()
+        val next = currentPeriod.toLongOrNull()?.plus(1)?.toString()
+            ?: if (currentPeriod.isNotBlank()) "Check period ID" else "Not entered"
+        val bigPct = big * 100 / digits.size
+        val smallPct = small * 100 / digits.size
+        val redPct = red * 100 / digits.size
+        val greenPct = green * 100 / digits.size
+        val violetPct = violet * 100 / digits.size
+        val bigTrend = if (big > small) "BIG trend higher" else if (small > big) "SMALL trend higher" else "BIG / SMALL equal"
+        val colourTrend = listOf("RED" to red, "GREEN" to green, "VIOLET" to violet).maxBy { it.second }.first
+        nextPeriod.text = "Next period ID: $next\nRecent history size: ${digits.size}\nHistorical trend only — not a prediction guarantee."
+        bigSmall.text = "BIG (5–9): $big ($bigPct%)\nSMALL (0–4): $small ($smallPct%)\n$bigTrend"
+        colour.text = "RED: $red ($redPct%)\nGREEN: $green ($greenPct%)\nVIOLET: $violet ($violetPct%)\nMost frequent in entered history: $colourTrend"
+        analysis.text = "Digits analyzed: ${digits.joinToString(", ")}\nThis summarizes entered digits only. For accurate counts, enter only past WinGo result digits, not the whole screen OCR."
+    }
+
+    private fun analyze(source: String): String {
+        val digits = Regex("[0-9]").findAll(source).map { it.value.toInt() }.toList()
+        if (digits.isEmpty()) return "OCR has not found digits yet."
+        return "OCR detected digits: ${digits.joinToString(", ")}\nFor reliable history counts, copy only the WinGo result digits into the manual history field and tap Analyze History."
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -90,22 +156,6 @@ class MainActivity : Activity() {
         } else if (requestCode == requestCapture) {
             status.text = "Screen capture permission was not granted."
         }
-    }
-
-    private fun analyze(source: String): String {
-        val digits = Regex("[0-9]").findAll(source).map { it.value.toInt() }.toList()
-        if (digits.isEmpty()) return "No digits found. Enter or capture visible result history."
-        val counts = (0..9).associateWith { n -> digits.count { it == n } }
-        val big = digits.count { it >= 5 }
-        val small = digits.count { it < 5 }
-        val colours = digits.map { n ->
-            when (n) { 0, 5 -> "Violet"; 2, 4, 6, 8 -> "Red"; else -> "Green" }
-        }
-        val colourSummary = colours.groupingBy { it }.eachCount().entries.joinToString { "${it.key}: ${it.value}" }
-        return "Digits detected: ${digits.joinToString(", ")}\n" +
-            "Observed frequency: " + counts.filterValues { it > 0 }.entries.joinToString { "${it.key}=${it.value}" } +
-            "\nObserved Big (5-9): $big | Small (0-4): $small\nColour counts: $colourSummary\n" +
-            "This is historical counting, not a reliable next-round prediction."
     }
 
     override fun onStart() {
