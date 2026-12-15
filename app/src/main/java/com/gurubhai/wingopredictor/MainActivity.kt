@@ -28,6 +28,17 @@ class MainActivity : Activity() {
     private lateinit var strip: LinearLayout
     private var selectedDuration = "1 Min"
     private var resultDigits: List<Int> = emptyList()
+    private val updates = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == CaptureService.ACTION_OCR) {
+                val recognized = intent.getStringExtra(CaptureService.EXTRA_TEXT).orEmpty()
+                if (::ocrText.isInitialized) {
+                    ocrText.text = if (recognized.isBlank()) "No readable text detected yet." else recognized
+                }
+                if (::status.isInitialized) status.text = "● SCREEN OCR ACTIVE • text received"
+            }
+        }
+    }
     private val bg = Color.rgb(12,17,34)
     private val panel = Color.rgb(19,29,49)
     private val border = Color.rgb(48,68,96)
