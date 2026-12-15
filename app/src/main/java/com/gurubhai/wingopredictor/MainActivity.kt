@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.projection.MediaProjectionManager
+import android.provider.Settings
+import android.net.Uri
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
@@ -14,6 +16,7 @@ import androidx.core.content.ContextCompat
 
 class MainActivity : Activity() {
     private val requestCapture = 4102
+    private var waitingForOverlayPermission = false
     private lateinit var status: TextView
     private lateinit var period: EditText
     private lateinit var nextPeriodValue: TextView
@@ -84,8 +87,9 @@ class MainActivity : Activity() {
             setPadding(12, 20, 12, 20)
             background = rounded(Color.rgb(10, 16, 52), Color.rgb(65, 55, 210), 28f)
         }
-        banner.addView(text("👑  GURUJI AI BOOT", 28f, gold, true))
-        banner.addView(text("WINGO 30s  •  SMART RESULT VIEWER", 13f, Color.WHITE, true))
+        banner.addView(text("◈ GURUJI // NEURAL CORE", 25f, cyan, true))
+        banner.addView(text("WINGO 30S  •  LIVE SCREEN INTELLIGENCE", 12f, green, true))
+        banner.addView(text("SYSTEM ONLINE  |  OCR ENGINE READY", 10f, gold, true))
         page.addView(banner)
 
         status = text("● SCREEN READING NOT STARTED", 12f, gold, true)
@@ -131,22 +135,20 @@ class MainActivity : Activity() {
         page.addView(entry)
 
         page.addView(Button(this).apply {
-            text = "START SCREEN READING"
-            setOnClickListener {
-                val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                startActivityForResult(manager.createScreenCaptureIntent(), requestCapture)
-            }
+            text = "⟡ ACTIVATE LIVE SCAN + FLOATING AI"
+            setOnClickListener { beginScreenReading() }
         })
         page.addView(Button(this).apply {
-            text = "STOP SCREEN READING"
+            text = "■ STOP SCAN + HIDE AI PANEL"
             setOnClickListener {
                 stopService(Intent(this@MainActivity, CaptureService::class.java))
+                stopService(Intent(this@MainActivity, FloatingAiService::class.java))
                 status.text = "● SCREEN READING STOPPED"
                 status.setTextColor(gold)
             }
         })
 
-        val info = text("OCR checks visible rows containing a 15–20 digit period ID and result digit. A row must be read consistently in 3 consecutive frames before it is accepted. The accepted period is saved and never moves backward when you scroll through older history; only a larger stable period can replace it. NEXT PERIOD is accepted period +1. BIG/SMALL and COLOUR remain heuristic estimates, not guaranteed predictions. If the row is not recognized, enter the latest result digit manually.", 11f, muted)
+        val info = text("LIVE SCAN reads visible BDG history rows. A compact floating AI panel stays above BDG while you use it. Android requires permission for display-over-other-apps and screen capture. OCR reads the visible screen only; it cannot force BDG to scroll or reveal hidden history. Estimates are heuristic, never guaranteed.", 11f, muted)
         page.addView(info)
 
         ocrText = TextView(this).apply {
@@ -197,6 +199,26 @@ class MainActivity : Activity() {
         showEstimatedResult(digit)
     }
 
+    private fun beginScreenReading() {
+        if (!Settings.canDrawOverlays(this)) {
+            waitingForOverlayPermission = true
+            Toast.makeText(this, "Allow display over other apps for the floating AI panel", Toast.LENGTH_LONG).show()
+            startActivityForResult(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), 4103)
+            return
+        }
+        val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        startActivityForResult(manager.createScreenCaptureIntent(), requestCapture)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (waitingForOverlayPermission && Settings.canDrawOverlays(this)) {
+            waitingForOverlayPermission = false
+            val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            startActivityForResult(manager.createScreenCaptureIntent(), requestCapture)
+        }
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == requestCapture && resultCode == RESULT_OK && data != null) {
@@ -205,7 +227,8 @@ class MainActivity : Activity() {
                 putExtra(CaptureService.EXTRA_DATA, data)
             }
             ContextCompat.startForegroundService(this, service)
-            status.text = "● SCREEN READING STARTING"
+            ContextCompat.startForegroundService(this, Intent(this, FloatingAiService::class.java))
+            status.text = "● LIVE SCAN + FLOATING AI ACTIVE"
             status.setTextColor(gold)
         } else if (requestCode == requestCapture) {
             status.text = "● SCREEN READING PERMISSION NOT GRANTED"
