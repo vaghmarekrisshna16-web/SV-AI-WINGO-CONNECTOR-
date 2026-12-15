@@ -146,7 +146,7 @@ class MainActivity : Activity() {
             }
         })
 
-        val info = text("OCR tries to detect visible rows containing a 15–20 digit period ID followed by a result digit. It selects the highest visible period and shows the next period (+1). BIG/SMALL and COLOUR are only a simple estimate from the most frequent digit among detected visible rows; this is not an AI certainty and cannot predict random results. If no row is detected, enter the latest result digit manually.", 11f, muted)
+        val info = text("OCR checks visible rows containing a 15–20 digit period ID and result digit. A row must be read consistently in 3 consecutive frames before it is accepted. The accepted period is saved and never moves backward when you scroll through older history; only a larger stable period can replace it. NEXT PERIOD is accepted period +1. BIG/SMALL and COLOUR remain heuristic estimates, not guaranteed predictions. If the row is not recognized, enter the latest result digit manually.", 11f, muted)
         page.addView(info)
 
         ocrText = TextView(this).apply {
