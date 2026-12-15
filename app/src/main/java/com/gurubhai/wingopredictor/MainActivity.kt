@@ -127,6 +127,11 @@ class MainActivity : Activity() {
         },LinearLayout.LayoutParams(0,-2,1f))
         page.addView(capture)
 
+        page.addView(Button(this).apply {
+            text="OPEN AUTO CALCULATOR • NEW FEATURE"
+            setOnClickListener { startActivity(Intent(this@MainActivity, AutoCalculatorActivity::class.java)) }
+        })
+        
         val ai=TextView(this).apply {
             text="🔮  AI PREDICTOR MODE"; gravity=Gravity.CENTER; textSize=15f; setTypeface(null,Typeface.BOLD)
             setTextColor(Color.WHITE); setPadding(12,15,12,15)
