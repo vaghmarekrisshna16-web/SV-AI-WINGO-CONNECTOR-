@@ -21,6 +21,9 @@ class CaptureService : Service() {
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_DATA = "capture_data"
         const val EXTRA_TEXT = "ocr_text"
+        const val EXTRA_PERIOD = "detected_period"
+        const val EXTRA_DIGIT = "detected_digit"
+        const val EXTRA_ESTIMATE_DIGIT = "estimated_digit"
         const val ACTION_OCR = "com.gurubhai.wingopredictor.OCR"
         private const val CHANNEL = "screen_capture"
     }
@@ -90,9 +93,33 @@ class CaptureService : Service() {
             recognizer.process(InputImage.fromBitmap(bitmap, 0))
                 .addOnSuccessListener { result ->
                     if (result.text.isNotBlank()) {
-                        sendBroadcast(
-                            Intent(ACTION_OCR).setPackage(packageName).putExtra(EXTRA_TEXT, result.text)
-                        )
+                        val rows = result.text.lines().mapNotNull { line ->
+                            val match = Regex("(\\d{15,20})\\D{0,20}([0-9])\\s*$").find(line.trim())
+                            if (match == null) null else {
+                                val id = match.groupValues[1]
+                                val digit = match.groupValues[2].toIntOrNull()
+                                if (digit == null) null else id to digit
+                            }
+                        }.distinctBy { it.first }
+                        val latest = rows.maxByOrNull {
+                            runCatching { java.math.BigInteger(it.first) }.getOrNull() ?: java.math.BigInteger.ZERO
+                        }
+                        val recentDigits = rows.sortedBy {
+                            runCatching { java.math.BigInteger(it.first) }.getOrNull() ?: java.math.BigInteger.ZERO
+                        }.takeLast(10).map { it.second }
+                        val estimate = if (recentDigits.isEmpty()) -1 else {
+                            val counts = recentDigits.groupingBy { it }.eachCount()
+                            val highest = counts.values.maxOrNull() ?: 0
+                            recentDigits.lastOrNull { counts[it] == highest } ?: recentDigits.last()
+                        }
+                        val message = Intent(ACTION_OCR).setPackage(packageName)
+                            .putExtra(EXTRA_TEXT, result.text)
+                        if (latest != null) {
+                            message.putExtra(EXTRA_PERIOD, latest.first)
+                                .putExtra(EXTRA_DIGIT, latest.second)
+                                .putExtra(EXTRA_ESTIMATE_DIGIT, estimate)
+                        }
+                        sendBroadcast(message)
                     }
                 }
                 .addOnCompleteListener {
