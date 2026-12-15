@@ -33,6 +33,14 @@ class CaptureService : Service() {
     private var reader: ImageReader? = null
     private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
     private var busy = false
+    // Keep a persisted high-water mark so scrolling back through history cannot
+    // move the displayed period to an older row.
+    private var lockedPeriod = ""
+    private var lockedDigit = -1
+    private var candidatePeriod = ""
+    private var candidateDigit = -1
+    private var candidateEstimate = -1
+    private var candidateFrames = 0
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() { stopSelf() }
     }
@@ -55,6 +63,9 @@ class CaptureService : Service() {
         val code = intent?.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
             ?: return START_NOT_STICKY
         val data = intent.getParcelableExtra<Intent>(EXTRA_DATA) ?: return START_NOT_STICKY
+        val saved = getSharedPreferences("wingo_scan_state", MODE_PRIVATE)
+        lockedPeriod = saved.getString("locked_period", "").orEmpty()
+        lockedDigit = saved.getInt("locked_digit", -1)
         val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         projection = manager.getMediaProjection(code, data)
         projection?.registerCallback(projectionCallback, Handler(Looper.getMainLooper()))
@@ -112,12 +123,48 @@ class CaptureService : Service() {
                             val highest = counts.values.maxOrNull() ?: 0
                             recentDigits.lastOrNull { counts[it] == highest } ?: recentDigits.last()
                         }
+
                         val message = Intent(ACTION_OCR).setPackage(packageName)
                             .putExtra(EXTRA_TEXT, result.text)
+
                         if (latest != null) {
-                            message.putExtra(EXTRA_PERIOD, latest.first)
-                                .putExtra(EXTRA_DIGIT, latest.second)
-                                .putExtra(EXTRA_ESTIMATE_DIGIT, estimate)
+                            // Require the same period + digit in three consecutive OCR
+                            // frames before accepting it. This filters transient OCR errors.
+                            if (candidatePeriod == latest.first && candidateDigit == latest.second) {
+                                candidateFrames++
+                                candidateEstimate = estimate
+                            } else {
+                                candidatePeriod = latest.first
+                                candidateDigit = latest.second
+                                candidateEstimate = estimate
+                                candidateFrames = 1
+                            }
+
+                            if (candidateFrames >= 3) {
+                                val incoming = runCatching { java.math.BigInteger(candidatePeriod) }.getOrNull()
+                                val locked = runCatching { java.math.BigInteger(lockedPeriod) }.getOrNull()
+                                val isSameLockedResult = incoming != null &&
+                                    incoming == locked && candidateDigit == lockedDigit
+                                val isNewerResult = incoming != null && (locked == null || incoming > locked)
+
+                                // Never roll back to a past period when the user scrolls.
+                                // A period already accepted is immutable; only a larger
+                                // period ID with a stable OCR reading can replace it.
+                                if (isSameLockedResult || isNewerResult) {
+                                    if (isNewerResult) {
+                                        lockedPeriod = candidatePeriod
+                                        lockedDigit = candidateDigit
+                                        getSharedPreferences("wingo_scan_state", MODE_PRIVATE)
+                                            .edit()
+                                            .putString("locked_period", lockedPeriod)
+                                            .putInt("locked_digit", lockedDigit)
+                                            .apply()
+                                    }
+                                    message.putExtra(EXTRA_PERIOD, lockedPeriod)
+                                        .putExtra(EXTRA_DIGIT, lockedDigit)
+                                        .putExtra(EXTRA_ESTIMATE_DIGIT, candidateEstimate)
+                                }
+                            }
                         }
                         sendBroadcast(message)
                     }
