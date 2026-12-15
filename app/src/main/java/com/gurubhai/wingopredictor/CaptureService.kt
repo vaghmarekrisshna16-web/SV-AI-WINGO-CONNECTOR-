@@ -109,48 +109,58 @@ class CaptureService : Service() {
                         // period-like numbers, so do not choose the largest number on screen.
                         val visualLines = result.textBlocks.flatMap { it.lines }.mapNotNull { line ->
                             val box = line.boundingBox ?: return@mapNotNull null
-                            Triple(line.text.trim(), box, line)
+                            Triple(line, box, line.text.trim())
                         }
-                        val periodHeaders = visualLines.filter { it.first.contains("period", ignoreCase = true) }
-                        val numberHeaders = visualLines.filter { it.first.contains("number", ignoreCase = true) }
-                        val headerPair = periodHeaders.flatMap { p ->
-                            numberHeaders.map { n -> p to n }
-                        }.filter { (p, n) ->
-                            kotlin.math.abs(p.second.centerY() - n.second.centerY()) <=
-                                maxOf(40, maxOf(p.second.height(), n.second.height()))
-                        }.minByOrNull { (p, n) ->
-                            kotlin.math.abs(p.second.centerY() - n.second.centerY())
-                        }
+                        val periodHeader = visualLines
+                            .filter { it.third.contains("period", ignoreCase = true) }
+                            .minByOrNull { it.second.centerY() }
+                        val numberHeader = visualLines
+                            .filter { it.third.contains("number", ignoreCase = true) }
+                            .minByOrNull { it.second.centerY() }
 
-                        val rows = if (headerPair == null) {
-                            emptyList()
-                        } else {
-                            val (periodHeader, numberHeader) = headerPair
-                            val headerBottom = maxOf(periodHeader.second.bottom, numberHeader.second.bottom)
-                            val numberColumnX = numberHeader.second.centerX()
-                            visualLines.mapNotNull { entry ->
-                                val (lineText, box, _) = entry
-                                if (box.top <= headerBottom) return@mapNotNull null
-                                val periodMatch = Regex("(?<!\\d)(\\d{15,20})(?!\\d)").find(lineText)
-                                    ?: return@mapNotNull null
-                                val period = periodMatch.groupValues[1]
-                                val rowDigit = visualLines.asSequence().mapNotNull { digitEntry ->
-                                    val (digitText, digitBox, _) = digitEntry
-                                    val sameVisualRow = kotlin.math.abs(digitBox.centerY() - box.centerY()) <=
-                                        maxOf(35, maxOf(box.height(), digitBox.height()))
-                                    val inNumberColumn = kotlin.math.abs(digitBox.centerX() - numberColumnX) <=
-                                        (resources.displayMetrics.widthPixels * 0.18f)
-                                    if (sameVisualRow && inNumberColumn && digitText.matches(Regex("[0-9]"))) {
-                                        digitText.toIntOrNull()
-                                    } else null
-                                }.firstOrNull() ?: return@mapNotNull null
-                                Triple(period, rowDigit, box.top)
-                            }.distinctBy { it.first }.sortedBy { it.third }
-                        }
-                        // The first valid table row below the header is the newest
-                        // visible result. Scrolling to older rows cannot replace a newer lock.
-                        val latest = rows.firstOrNull()?.let { it.first to it.second }
-                        val recentDigits = rows.take(10).map { it.second }
+                        // ML Kit may put the period, result digit and size into ONE text
+                        // line, or split them into separate lines. Read individual OCR
+                        // elements so the result digit is found by its screen position.
+                        val numberColumnX = numberHeader?.second?.centerX()
+                            ?: (resources.displayMetrics.widthPixels * 0.52f)
+                        val headerBottom = maxOf(
+                            periodHeader?.second?.bottom ?: 0,
+                            numberHeader?.second?.bottom ?: 0
+                        )
+                        val periodRows = visualLines.mapNotNull { entry ->
+                            val (line, box, lineText) = entry
+                            if (box.top <= headerBottom) return@mapNotNull null
+                            val match = Regex("(?<!\\d)(\\d{15,20})(?!\\d)").find(lineText)
+                                ?: return@mapNotNull null
+                            val period = match.groupValues[1]
+                            val rowCenterY = box.centerY()
+                            val rowTolerance = maxOf(45, box.height() * 1.6f)
+                            val digit = visualLines.asSequence()
+                                .flatMap { it.first.elements.asSequence() }
+                                .mapNotNull { element ->
+                                    val elementBox = element.boundingBox ?: return@mapNotNull null
+                                    val value = element.text.trim().toIntOrNull()
+                                    val sameRow = kotlin.math.abs(elementBox.centerY() - rowCenterY) <= rowTolerance
+                                    val inNumberColumn = kotlin.math.abs(elementBox.centerX() - numberColumnX) <=
+                                        (resources.displayMetrics.widthPixels * 0.16f)
+                                    if (value in 0..9 && sameRow && inNumberColumn) value else null
+                                }.firstOrNull()
+                                ?: line.elements.asSequence().mapNotNull { element ->
+                                    val elementBox = element.boundingBox ?: return@mapNotNull null
+                                    val value = element.text.trim().toIntOrNull()
+                                    val sameRow = kotlin.math.abs(elementBox.centerY() - rowCenterY) <= rowTolerance
+                                    val inNumberColumn = kotlin.math.abs(elementBox.centerX() - numberColumnX) <=
+                                        (resources.displayMetrics.widthPixels * 0.16f)
+                                    if (value in 0..9 && sameRow && inNumberColumn) value else null
+                                }.firstOrNull()
+                                ?: return@mapNotNull null
+                            Triple(period, digit, box.top)
+                        }.distinctBy { it.first }.sortedBy { it.third }
+
+                        // Only rows below the Period/Number header are considered.
+                        // The first valid row in visual top-to-bottom order is the newest.
+                        val latest = periodRows.firstOrNull()?.let { it.first to it.second }
+                        val recentDigits = periodRows.take(10).map { it.second }
                         val estimate = if (recentDigits.isEmpty()) -1 else {
                             val counts = recentDigits.groupingBy { it }.eachCount()
                             val highest = counts.values.maxOrNull() ?: 0
