@@ -33,6 +33,7 @@ class CaptureService : Service() {
     private var reader: ImageReader? = null
     private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
     private var busy = false
+    private var lastOcrAt = 0L
     // Keep a persisted high-water mark so scrolling back through history cannot
     // move the displayed period to an older row.
     private var lockedPeriod = ""
@@ -96,11 +97,18 @@ class CaptureService : Service() {
     }
 
     private fun process(image: Image) {
-        if (busy) { image.close(); return }
+        val now = SystemClock.elapsedRealtime()
+        if (busy || now - lastOcrAt < 350L) { image.close(); return }
         busy = true
+        lastOcrAt = now
         try {
-            val bitmap = image.toBitmap()
+            val fullBitmap = image.toBitmap()
             image.close()
+            val targetWidth = 900
+            val bitmap = if (fullBitmap.width > targetWidth) {
+                val targetHeight = (fullBitmap.height * (targetWidth.toFloat() / fullBitmap.width)).toInt()
+                android.graphics.Bitmap.createScaledBitmap(fullBitmap, targetWidth, targetHeight, true).also { fullBitmap.recycle() }
+            } else fullBitmap
             recognizer.process(InputImage.fromBitmap(bitmap, 0))
                 .addOnSuccessListener { result ->
                     if (result.text.isNotBlank()) {
